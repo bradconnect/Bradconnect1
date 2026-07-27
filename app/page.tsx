@@ -24,6 +24,7 @@ import {
   ChevronRight,
   Crown,
 } from 'lucide-react';
+// Note: LogIn/UserPlus/Store still used in MyResponsesScreen empty state and HomeScreen
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -38,12 +39,7 @@ import {
 } from '@/components/ui/select';
 import { supabase, type Profile } from '@/lib/supabase';
 import type { Session } from '@supabase/supabase-js';
-import {
-  SignInScreen,
-  SignUpScreen,
-  BuyerSignInScreen,
-  BuyerSignUpScreen,
-} from '@/components/auth-screens';
+import { SignInScreen, SignUpScreen } from '@/components/auth-screens';
 import { ChatPanel, getOrCreateConversation } from '@/components/chat-panel';
 import {
   AlertDialog,
@@ -61,13 +57,30 @@ import { SubscriptionPage, checkSubscriptionActive } from '@/components/subscrip
 type View =
   | 'home'
   | 'search'
-  | 'vendor'
   | 'signin'
   | 'signup'
-  | 'buyer-signin'
-  | 'buyer-signup'
   | 'my-responses'
   | 'subscription';
+
+type SearchDraft = {
+  objectName: string;
+  category: string;
+  description: string;
+  budget: string;
+  city: string;
+  eventDate: string;
+  photoUrl: string;
+};
+
+const EMPTY_DRAFT: SearchDraft = {
+  objectName: '',
+  category: '',
+  description: '',
+  budget: '',
+  city: '',
+  eventDate: '',
+  photoUrl: '',
+};
 
 const CATEGORIES = [
   'Vinyles & musique',
@@ -126,13 +139,13 @@ function BackButton({ onClick }: { onClick: () => void }) {
 
 function HomeScreen({
   onNavigate,
-  buyerSession,
+  session,
   onLogout,
   subscriptionActive,
   subscriptionChecked,
 }: {
   onNavigate: (v: View) => void;
-  buyerSession: Session | null;
+  session: Session | null;
   onLogout: () => void;
   subscriptionActive: boolean;
   subscriptionChecked: boolean;
@@ -151,13 +164,13 @@ function HomeScreen({
           BradConnect — La plateforme qui connecte acheteurs et vendeurs de brocante
         </p>
 
-        {buyerSession && (
+        {session && (
           <div className="mt-6 flex items-center gap-3 rounded-full border border-slate-200 bg-white/80 px-4 py-2 shadow-sm backdrop-blur-sm animate-fade-in">
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-100 text-blue-600">
               <User className="h-4 w-4" />
             </span>
             <span className="text-sm font-medium text-slate-700">
-              Bonjour, {buyerSession.user.user_metadata?.first_name || 'Acheteur'}
+              Bonjour, {session.user.user_metadata?.first_name || 'utilisateur'}
             </span>
             <button
               onClick={onLogout}
@@ -187,16 +200,29 @@ function HomeScreen({
             <Inbox className="mr-2 h-5 w-5" />
             Mes réponses
           </Button>
-          <Button
-            size="lg"
-            variant="outline"
-            className="h-14 rounded-2xl border-slate-300 bg-white text-base font-semibold text-slate-700 transition-all hover:bg-slate-50 hover:-translate-y-0.5 active:translate-y-0"
-            onClick={() => onNavigate('vendor')}
-          >
-            <Store className="mr-2 h-5 w-5" />
-            Je suis vendeur
-          </Button>
-          {buyerSession && subscriptionChecked && !subscriptionActive && (
+          {session ? (
+            <Link href="/seller/dashboard" className="w-full">
+              <Button
+                size="lg"
+                variant="outline"
+                className="h-14 w-full rounded-2xl border-slate-300 bg-white text-base font-semibold text-slate-700 transition-all hover:bg-slate-50 hover:-translate-y-0.5 active:translate-y-0"
+              >
+                <Store className="mr-2 h-5 w-5" />
+                Espace vendeur
+              </Button>
+            </Link>
+          ) : (
+            <Button
+              size="lg"
+              variant="outline"
+              className="h-14 rounded-2xl border-slate-300 bg-white text-base font-semibold text-slate-700 transition-all hover:bg-slate-50 hover:-translate-y-0.5 active:translate-y-0"
+              onClick={() => onNavigate('signin')}
+            >
+              <Store className="mr-2 h-5 w-5" />
+              Espace vendeur
+            </Button>
+          )}
+          {session && subscriptionChecked && !subscriptionActive && (
             <Button
               size="lg"
               variant="outline"
@@ -232,27 +258,31 @@ type SubmitState = 'idle' | 'submitting' | 'success' | 'error';
 function SearchScreen({
   onBack,
   onViewResponses,
-  buyerSession,
+  session,
   onAuthNeeded,
   subscriptionActive,
   subscriptionChecked,
   onGoToSubscription,
+  draft,
+  onDraftChange,
 }: {
   onBack: () => void;
   onViewResponses: () => void;
-  buyerSession: Session | null;
+  session: Session | null;
   onAuthNeeded: (mode: 'signin' | 'signup') => void;
   subscriptionActive: boolean;
   subscriptionChecked: boolean;
   onGoToSubscription: () => void;
+  draft: SearchDraft;
+  onDraftChange: (partial: Partial<SearchDraft>) => void;
 }) {
-  const [objectName, setObjectName] = useState('');
-  const [category, setCategory] = useState('');
-  const [description, setDescription] = useState('');
-  const [budget, setBudget] = useState('');
-  const [city, setCity] = useState('');
-  const [eventDate, setEventDate] = useState('');
-  const [photoUrl, setPhotoUrl] = useState('');
+  const [objectName, setObjectName] = useState(draft.objectName);
+  const [category, setCategory] = useState(draft.category);
+  const [description, setDescription] = useState(draft.description);
+  const [budget, setBudget] = useState(draft.budget);
+  const [city, setCity] = useState(draft.city);
+  const [eventDate, setEventDate] = useState(draft.eventDate);
+  const [photoUrl, setPhotoUrl] = useState(draft.photoUrl);
   const [state, setState] = useState<SubmitState>('idle');
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -278,7 +308,7 @@ function SearchScreen({
     setState('submitting');
     setErrorMsg('');
 
-    if (!buyerSession) {
+    if (!session) {
       setState('error');
       setErrorMsg('');
       onAuthNeeded('signin');
@@ -300,7 +330,7 @@ function SearchScreen({
       event_date: eventDate || null,
       photo_url: photoUrl.trim(),
       status: 'pending',
-      buyer_id: buyerSession.user.id,
+      buyer_id: session.user.id,
     }).select('id');
 
     if (error || !data || data.length === 0) {
@@ -370,7 +400,10 @@ function SearchScreen({
             id="objectName"
             placeholder="Ex : Vieux vinyle Edith Piaf"
             value={objectName}
-            onChange={(e) => setObjectName(e.target.value)}
+            onChange={(e) => {
+              setObjectName(e.target.value);
+              onDraftChange({ objectName: e.target.value });
+            }}
             disabled={state === 'submitting'}
           />
         </div>
@@ -379,7 +412,10 @@ function SearchScreen({
           <Label htmlFor="category">Catégorie</Label>
           <Select
             value={category}
-            onValueChange={setCategory}
+            onValueChange={(v) => {
+              setCategory(v);
+              onDraftChange({ category: v });
+            }}
             disabled={state === 'submitting'}
           >
             <SelectTrigger id="category">
@@ -401,7 +437,10 @@ function SearchScreen({
             id="description"
             placeholder="Donnez le plus de détails possible : état, époque, marque…"
             value={description}
-            onChange={(e) => setDescription(e.target.value)}
+            onChange={(e) => {
+              setDescription(e.target.value);
+              onDraftChange({ description: e.target.value });
+            }}
             disabled={state === 'submitting'}
             className="min-h-[100px]"
           />
@@ -418,7 +457,10 @@ function SearchScreen({
               inputMode="decimal"
               placeholder="Ex : 50"
               value={budget}
-              onChange={(e) => setBudget(e.target.value)}
+              onChange={(e) => {
+                setBudget(e.target.value);
+                onDraftChange({ budget: e.target.value });
+              }}
               disabled={state === 'submitting'}
               className="pr-8"
             />
@@ -436,7 +478,10 @@ function SearchScreen({
             id="city"
             placeholder="Ex : Lyon"
             value={city}
-            onChange={(e) => setCity(e.target.value)}
+            onChange={(e) => {
+              setCity(e.target.value);
+              onDraftChange({ city: e.target.value });
+            }}
             disabled={state === 'submitting'}
           />
         </div>
@@ -449,7 +494,10 @@ function SearchScreen({
             id="eventDate"
             type="date"
             value={eventDate}
-            onChange={(e) => setEventDate(e.target.value)}
+            onChange={(e) => {
+              setEventDate(e.target.value);
+              onDraftChange({ eventDate: e.target.value });
+            }}
             disabled={state === 'submitting'}
           />
         </div>
@@ -463,7 +511,10 @@ function SearchScreen({
             type="url"
             placeholder="https://…"
             value={photoUrl}
-            onChange={(e) => setPhotoUrl(e.target.value)}
+            onChange={(e) => {
+              setPhotoUrl(e.target.value);
+              onDraftChange({ photoUrl: e.target.value });
+            }}
             disabled={state === 'submitting'}
           />
         </div>
@@ -474,7 +525,7 @@ function SearchScreen({
           </p>
         )}
 
-        {buyerSession && subscriptionChecked && !subscriptionActive && (
+        {session && subscriptionChecked && !subscriptionActive && (
           <div className="animate-fade-in rounded-xl border border-amber-200 bg-amber-50 p-4">
             <div className="flex items-start gap-3">
               <Crown className="mt-0.5 h-5 w-5 shrink-0 text-amber-500" />
@@ -498,7 +549,7 @@ function SearchScreen({
           </div>
         )}
 
-        {!buyerSession && (
+        {!session && (
           <div className="flex items-center gap-2 rounded-lg bg-blue-50 px-4 py-3 text-sm text-blue-700">
             <User className="h-4 w-4 shrink-0" />
             <span>
@@ -528,54 +579,6 @@ function SearchScreen({
 }
 
 /* -------------------------------------------------------------------------- */
-/* Vendor screen                                                               */
-/* -------------------------------------------------------------------------- */
-
-function VendorScreen({
-  onBack,
-  onNavigate,
-}: {
-  onBack: () => void;
-  onNavigate: (v: View) => void;
-}) {
-  return (
-    <div className="flex flex-1 flex-col px-6 py-8 animate-fade-in">
-      <BackButton onClick={onBack} />
-
-      <div className="mt-6">
-        <h2 className="text-2xl font-bold tracking-tight text-slate-900">
-          Je suis vendeur
-        </h2>
-        <p className="mt-2 text-sm text-slate-500">
-          Répondez aux recherches des visiteurs avant la braderie et
-          organisez vos rendez-vous à l&apos;avance.
-        </p>
-      </div>
-
-      <div className="mt-10 flex w-full max-w-sm flex-col gap-4 self-center">
-        <Button
-          size="lg"
-          className="h-14 rounded-2xl bg-blue-600 text-base font-semibold text-white shadow-lg shadow-blue-600/25 transition-all hover:bg-blue-700 hover:shadow-blue-600/30 hover:-translate-y-0.5 active:translate-y-0"
-          onClick={() => onNavigate('signin')}
-        >
-          <LogIn className="mr-2 h-5 w-5" />
-          J&apos;ai déjà un compte
-        </Button>
-        <Button
-          size="lg"
-          variant="outline"
-          className="h-14 rounded-2xl border-slate-300 bg-white text-base font-semibold text-slate-700 transition-all hover:bg-slate-50 hover:-translate-y-0.5 active:translate-y-0"
-          onClick={() => onNavigate('signup')}
-        >
-          <UserPlus className="mr-2 h-5 w-5" />
-          Créer un compte vendeur
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
 /* My responses screen (buyer)                                                 */
 /* -------------------------------------------------------------------------- */
 
@@ -600,11 +603,11 @@ type SellerResponse = {
 
 function MyResponsesScreen({
   onBack,
-  buyerSession,
+  session,
   onAuthNeeded,
 }: {
   onBack: () => void;
-  buyerSession: Session | null;
+  session: Session | null;
   onAuthNeeded: (mode: 'signin' | 'signup') => void;
 }) {
   const [searches, setSearches] = useState<BuyerSearch[]>([]);
@@ -622,10 +625,10 @@ function MyResponsesScreen({
   const [markingFound, setMarkingFound] = useState(false);
 
   const handleContact = async (resp: SellerResponse, search: BuyerSearch) => {
-    if (!buyerSession) return;
+    if (!session) return;
     setContactingId(resp.id);
     const convId = await getOrCreateConversation({
-      buyerId: buyerSession.user.id,
+      buyerId: session.user.id,
       sellerId: resp.seller_id,
       requestId: resp.request_id,
       responseId: resp.id,
@@ -644,13 +647,13 @@ function MyResponsesScreen({
   };
 
   const handleMarkFound = async () => {
-    if (!foundDialog || !buyerSession) return;
+    if (!foundDialog || !session) return;
     setMarkingFound(true);
     const { error } = await supabase
       .from('buyer_requests')
       .update({ status: 'found' })
       .eq('id', foundDialog.id)
-      .eq('buyer_id', buyerSession.user.id);
+      .eq('buyer_id', session.user.id);
     setMarkingFound(false);
     if (error) {
       setErrorMsg('Impossible de marquer la recherche comme trouvée. Réessayez.');
@@ -663,7 +666,7 @@ function MyResponsesScreen({
   };
 
   useEffect(() => {
-    if (!buyerSession) {
+    if (!session) {
       setLoading(false);
       return;
     }
@@ -675,7 +678,7 @@ function MyResponsesScreen({
       const { data: searchData, error: searchError } = await supabase
         .from('buyer_requests')
         .select('id, object_name, city, created_at, status')
-        .eq('buyer_id', buyerSession!.user.id)
+        .eq('buyer_id', session!.user.id)
         .order('created_at', { ascending: false });
 
       if (cancelled) return;
@@ -697,10 +700,7 @@ function MyResponsesScreen({
       const { data: respData, error: respError } = await supabase
         .from('seller_responses')
         .select('id, request_id, seller_id, price, message, photo_urls, created_at')
-        .in(
-          'request_id',
-          validSearches.map((s) => s.id)
-        )
+        .in('request_id', validSearches.map((s) => s.id))
         .order('created_at', { ascending: false });
 
       if (cancelled) return;
@@ -747,12 +747,12 @@ function MyResponsesScreen({
       )
       .on(
         'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'buyer_requests', filter: `buyer_id=eq.${buyerSession!.user.id}` },
+        { event: 'INSERT', schema: 'public', table: 'buyer_requests', filter: `buyer_id=eq.${session!.user.id}` },
         () => load()
       )
       .on(
         'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'buyer_requests', filter: `buyer_id=eq.${buyerSession!.user.id}` },
+        { event: 'UPDATE', schema: 'public', table: 'buyer_requests', filter: `buyer_id=eq.${session!.user.id}` },
         () => load()
       )
       .subscribe();
@@ -761,9 +761,9 @@ function MyResponsesScreen({
       cancelled = true;
       if (channel) supabase.removeChannel(channel);
     };
-  }, [buyerSession]);
+  }, [session]);
 
-  if (!buyerSession) {
+  if (!session) {
     return (
       <div className="flex flex-1 flex-col px-6 py-8 animate-fade-in">
         <BackButton onClick={onBack} />
@@ -824,8 +824,8 @@ function MyResponsesScreen({
             Retrouvez vos recherches et les réponses des vendeurs.
           </p>
         </div>
-        {buyerSession && (
-          <NotificationBell userId={buyerSession.user.id} />
+        {session && (
+          <NotificationBell userId={session.user.id} />
         )}
       </div>
 
@@ -937,11 +937,11 @@ function MyResponsesScreen({
         })}
       </div>
 
-      {activeChat && buyerSession && (
+      {activeChat && session && (
         <div className="fixed inset-0 z-50 flex flex-col bg-white animate-fade-in">
           <ChatPanel
             conversationId={activeChat.conversationId}
-            currentUserId={buyerSession.user.id}
+            currentUserId={session.user.id}
             otherPersonName={activeChat.sellerName}
             contextLabel={activeChat.contextLabel}
             onBack={() => setActiveChat(null)}
@@ -1165,22 +1165,21 @@ export default function Home() {
   const router = useRouter();
   const [view, setView] = useState<View>('home');
   const [checking, setChecking] = useState(true);
-  const [buyerSession, setBuyerSession] = useState<Session | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
   const [subscriptionActive, setSubscriptionActive] = useState(false);
   const [subscriptionChecked, setSubscriptionChecked] = useState(false);
+  const [searchDraft, setSearchDraft] = useState<SearchDraft>(EMPTY_DRAFT);
 
-  // On initial load, check if a seller is already logged in.
-  // If so, redirect straight to the dashboard route.
-  // Buyers stay on the home page.
+  const updateDraft = useCallback(
+    (partial: Partial<SearchDraft>) =>
+      setSearchDraft((prev) => ({ ...prev, ...partial })),
+    []
+  );
+
   useEffect(() => {
     supabase.auth.getSession().then(async ({ data: { session } }) => {
       if (session) {
-        const role = session.user.user_metadata?.role;
-        if (role === 'seller') {
-          router.replace('/seller/dashboard');
-          return;
-        }
-        setBuyerSession(session);
+        setSession(session);
         const active = await checkSubscriptionActive();
         setSubscriptionActive(active);
         setSubscriptionChecked(true);
@@ -1191,18 +1190,13 @@ export default function Home() {
     const { data: authListener } = supabase.auth.onAuthStateChange(
       async (_event, session) => {
         if (session) {
-          const role = session.user.user_metadata?.role;
-          if (role === 'seller') {
-            router.replace('/seller/dashboard');
-            return;
-          }
-          setBuyerSession(session);
+          setSession(session);
           setSubscriptionChecked(false);
           const active = await checkSubscriptionActive();
           setSubscriptionActive(active);
           setSubscriptionChecked(true);
         } else {
-          setBuyerSession(null);
+          setSession(null);
           setSubscriptionActive(false);
           setSubscriptionChecked(false);
         }
@@ -1214,9 +1208,9 @@ export default function Home() {
     };
   }, [router]);
 
-  const handleBuyerLogout = async () => {
+  const handleLogout = async () => {
     await supabase.auth.signOut();
-    setBuyerSession(null);
+    setSession(null);
     setView('home');
   };
 
@@ -1233,8 +1227,8 @@ export default function Home() {
       {view === 'home' && (
         <HomeScreen
           onNavigate={setView}
-          buyerSession={buyerSession}
-          onLogout={handleBuyerLogout}
+          session={session}
+          onLogout={handleLogout}
           subscriptionActive={subscriptionActive}
           subscriptionChecked={subscriptionChecked}
         />
@@ -1243,35 +1237,26 @@ export default function Home() {
         <SearchScreen
           onBack={() => setView('home')}
           onViewResponses={() => setView('my-responses')}
-          buyerSession={buyerSession}
+          session={session}
           onAuthNeeded={(mode) =>
-            setView(mode === 'signin' ? 'buyer-signin' : 'buyer-signup')
+            setView(mode === 'signin' ? 'signin' : 'signup')
           }
           subscriptionActive={subscriptionActive}
           subscriptionChecked={subscriptionChecked}
           onGoToSubscription={() => setView('subscription')}
-        />
-      )}
-      {view === 'vendor' && (
-        <VendorScreen
-          onBack={() => setView('home')}
-          onNavigate={setView}
+          draft={searchDraft}
+          onDraftChange={updateDraft}
         />
       )}
       {view === 'signin' && (
-        <SignInScreen onBack={() => setView('home')} />
-      )}
-      {view === 'signup' && (
-        <SignUpScreen onBack={() => setView('home')} />
-      )}
-      {view === 'buyer-signin' && (
-        <BuyerSignInScreen
+        <SignInScreen
           onBack={() => setView('home')}
+          onSignUp={() => setView('signup')}
           onSuccess={() => setView('search')}
         />
       )}
-      {view === 'buyer-signup' && (
-        <BuyerSignUpScreen
+      {view === 'signup' && (
+        <SignUpScreen
           onBack={() => setView('home')}
           onSuccess={() => setView('search')}
         />
@@ -1279,9 +1264,9 @@ export default function Home() {
       {view === 'my-responses' && (
         <MyResponsesScreen
           onBack={() => setView('home')}
-          buyerSession={buyerSession}
+          session={session}
           onAuthNeeded={(mode) =>
-            setView(mode === 'signin' ? 'buyer-signin' : 'buyer-signup')
+            setView(mode === 'signin' ? 'signin' : 'signup')
           }
         />
       )}
@@ -1290,7 +1275,6 @@ export default function Home() {
           <BackButton onClick={() => setView('home')} />
           <div className="mt-6">
             <SubscriptionPage
-              role="buyer"
               successUrl={`${window.location.origin}/`}
               cancelUrl={`${window.location.origin}/`}
               returnUrl={`${window.location.origin}/`}

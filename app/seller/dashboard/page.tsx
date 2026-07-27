@@ -16,11 +16,6 @@ export default function SellerDashboardPage() {
         router.replace('/');
         return;
       }
-      const role = session.user.user_metadata?.role;
-      if (role !== 'seller') {
-        router.replace('/');
-        return;
-      }
       setChecking(false);
     });
   }, [router]);

@@ -259,7 +259,6 @@ export function SellerDashboard({ onSignOut }: { onSignOut: () => void }) {
             <SellerMessagesPage />
           ) : (
             <SubscriptionPage
-              role="seller"
               successUrl={`${window.location.origin}/seller/dashboard`}
               cancelUrl={`${window.location.origin}/seller/dashboard`}
               returnUrl={`${window.location.origin}/seller/dashboard`}

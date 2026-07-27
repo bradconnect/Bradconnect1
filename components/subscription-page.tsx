@@ -23,8 +23,8 @@ export type SubscriptionStatus = {
 
 /**
  * Checks whether the currently logged-in user has an active Stripe subscription.
- * Works for both buyers and sellers — the stripe_customers / stripe_subscriptions
- * tables are keyed on user_id and are role-agnostic.
+ * The subscription is tied to the user account and grants both buyer and seller
+ * privileges — there is no separate buyer/seller subscription.
  */
 export async function checkSubscriptionActive(): Promise<boolean> {
   const {
@@ -50,27 +50,21 @@ export async function checkSubscriptionActive(): Promise<boolean> {
   return sub?.status === 'active' || sub?.status === 'trialing';
 }
 
-const SELLER_FEATURES = [
-  { icon: Sparkles, text: "Réponses illimitées aux demandes d'achat" },
-  { icon: MessageCircle, text: 'Messagerie directe avec les acheteurs' },
+const STRIPE_PRICE_ID = 'price_1TwSEFBgkpPBhrGqHla4d8gT';
+
+const FEATURES = [
+  { icon: Search, text: 'Publication illimitée de recherches en tant qu\'acheteur' },
+  { icon: Sparkles, text: 'Réponses illimitées aux demandes d\'achat en tant que vendeur' },
+  { icon: MessageCircle, text: 'Messagerie directe avec les autres utilisateurs' },
   { icon: ShieldCheck, text: 'Mise en avant de vos offres dans les résultats' },
   { icon: Package, text: 'Photos et détails produits en illimité' },
 ];
 
-const BUYER_FEATURES = [
-  { icon: Search, text: 'Publication illimitée de recherches' },
-  { icon: MessageCircle, text: 'Messagerie directe avec les vendeurs' },
-  { icon: ShieldCheck, text: 'Accès complet aux réponses et aux photos' },
-  { icon: Package, text: 'Suivi de vos recherches en temps réel' },
-];
-
 export function SubscriptionPage({
-  role = 'seller',
   successUrl,
   cancelUrl,
   returnUrl,
 }: {
-  role?: 'seller' | 'buyer';
   successUrl: string;
   cancelUrl: string;
   returnUrl: string;
@@ -116,30 +110,31 @@ export function SubscriptionPage({
     setError(null);
     try {
       const { data: { session } } = await supabase.auth.getSession();
-      if (!session) return;
+      if (!session) {
+        setError('Vous devez être connecté pour vous abonner.');
+        setLoading('idle');
+        return;
+      }
 
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/stripe-checkout`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${session.access_token}`,
-          },
-          body: JSON.stringify({
-            price_id: process.env.NEXT_PUBLIC_STRIPE_PRICE_ID,
-            success_url: successUrl,
-            cancel_url: cancelUrl,
-            mode: 'subscription',
-          }),
+      const { data, error: invokeError } = await supabase.functions.invoke('stripe-checkout', {
+        body: {
+          price_id: STRIPE_PRICE_ID,
+          success_url: successUrl,
+          cancel_url: cancelUrl,
+          mode: 'subscription',
         },
-      );
+      });
 
-      const data = await response.json();
-      if (data.url) {
+      if (invokeError) {
+        setError(invokeError.message || 'Erreur de connexion au service de paiement');
+        setLoading('idle');
+        return;
+      }
+
+      if (data?.url) {
         window.location.href = data.url;
       } else {
-        setError(data.error || 'Erreur lors de la création de la session de paiement');
+        setError(data?.error || 'Erreur lors de la création de la session de paiement');
         setLoading('idle');
       }
     } catch (err: any) {
@@ -153,25 +148,26 @@ export function SubscriptionPage({
     setError(null);
     try {
       const { data: { session } } = await supabase.auth.getSession();
-      if (!session) return;
+      if (!session) {
+        setError('Vous devez être connecté pour gérer votre abonnement.');
+        setLoading('idle');
+        return;
+      }
 
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/stripe-portal`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${session.access_token}`,
-          },
-          body: JSON.stringify({ return_url: returnUrl }),
-        },
-      );
+      const { data, error: invokeError } = await supabase.functions.invoke('stripe-portal', {
+        body: { return_url: returnUrl },
+      });
 
-      const data = await response.json();
-      if (data.url) {
+      if (invokeError) {
+        setError(invokeError.message || 'Erreur de connexion au portail');
+        setLoading('idle');
+        return;
+      }
+
+      if (data?.url) {
         window.location.href = data.url;
       } else {
-        setError(data.error || "Erreur lors de l'ouverture du portail client");
+        setError(data?.error || "Erreur lors de l'ouverture du portail client");
         setLoading('idle');
       }
     } catch (err: any) {
@@ -181,10 +177,6 @@ export function SubscriptionPage({
   }
 
   const isActive = subscription?.status === 'active' || subscription?.status === 'trialing';
-  const features = role === 'buyer' ? BUYER_FEATURES : SELLER_FEATURES;
-  const subtitle = role === 'buyer'
-    ? 'Accès complet aux fonctionnalités acheteur'
-    : 'Accès complet aux fonctionnalités vendeur';
 
   return (
     <div className="mx-auto max-w-3xl animate-fade-in">
@@ -211,7 +203,9 @@ export function SubscriptionPage({
               </div>
               <div>
                 <h2 className="text-xl font-bold text-slate-900">BradConnect Premium</h2>
-                <p className="text-sm text-slate-500">{subtitle}</p>
+                <p className="text-sm text-slate-500">
+                  Un seul abonnement pour acheter et vendre
+                </p>
               </div>
             </div>
             {isActive && (
@@ -229,7 +223,7 @@ export function SubscriptionPage({
           </div>
 
           <div className="mt-6 space-y-3">
-            {features.map((feature, i) => (
+            {FEATURES.map((feature, i) => (
               <div
                 key={i}
                 className="flex items-center gap-3 text-sm text-slate-700"
