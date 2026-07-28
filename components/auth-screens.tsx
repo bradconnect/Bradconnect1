@@ -81,9 +81,9 @@ export function SignUpScreen({
       if (error.message.toLowerCase().includes('already')) {
         setErrorMsg('Un compte existe déjà avec cet e-mail.');
       } else {
-        setErrorMsg(
-          'Une erreur est survenue lors de la création du compte. Réessayez.'
-        );
+        setErrorMsg(error.message);
+        
+        
       }
       setState('error');
       return;
